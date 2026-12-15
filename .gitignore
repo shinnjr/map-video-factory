@@ -4,3 +4,8 @@ __pycache__/
 *.mp4
 *.mp3
 *.sqlite*
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+uv.lock
