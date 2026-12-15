@@ -1,9 +1,11 @@
+import csv
 import json
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,12 +13,16 @@ ROOT = Path(__file__).resolve().parents[1]
 from map_video_factory import (
     VideoLedger,
     build_episodes_from_catalog,
+    build_ffmpeg_mux_cmd,
     build_sparkline_svg,
     group_caption_phrases,
     hud_markup,
     lint_episode_copy,
+    parse_ffprobe_json,
     slugify_safe,
     spoken_address,
+    start_stage_server,
+    write_review_artifacts,
 )
 
 
@@ -69,6 +75,52 @@ class MapVideoFactoryTests(unittest.TestCase):
         ep.script_spoken = orig
         ep.lng, ep.lat = 0.0, 0.0
         self.assertTrue(any("coordinates" in e.lower() for e in lint_episode_copy(ep)))
+
+    def test_stage_server_ffmpeg_builder_probe_and_review_board(self) -> None:
+        catalog = json.loads((ROOT / "examples" / "targets.example.json").read_text(encoding="utf-8"))
+        ep = build_episodes_from_catalog(catalog, limit=1)[0]
+
+        with start_stage_server(ep) as srv:
+            with urllib.request.urlopen(srv["url"], timeout=3) as resp:
+                html_doc = resp.read().decode("utf-8")
+            self.assertIn("__MAP_STUDIO__", html_doc)
+            self.assertIn("map-canvas", html_doc)
+
+        cmd = build_ffmpeg_mux_cmd(Path("in.webm"), Path("vo.mp3"), Path("out.mp4"), duration_sec=6.5, studio_bed=True)
+        self.assertIn("libx264", cmd)
+        self.assertIn("yuv420p", cmd)
+        self.assertIn("+faststart", cmd)
+        self.assertTrue(any("loudnorm=I=-14" in c for c in cmd))
+
+        probe = parse_ffprobe_json(
+            json.dumps(
+                {
+                    "format": {"duration": "6.42"},
+                    "streams": [
+                        {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920},
+                        {"codec_type": "audio", "codec_name": "aac"},
+                    ],
+                }
+            ),
+            size_bytes=524288,
+        )
+        self.assertEqual(probe["width"], 1080)
+        self.assertEqual(probe["height"], 1920)
+        self.assertEqual(probe["video_codec"], "h264")
+        self.assertEqual(probe["audio_codec"], "aac")
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            artifacts = write_review_artifacts(
+                [{"episode": ep.to_dict(), "mp4_path": str(out_dir / f"{ep.episode_id}.mp4"), "thumb_path": str(out_dir / f"{ep.episode_id}.png"), "probe": probe}],
+                out_dir,
+            )
+            self.assertTrue(Path(artifacts["review_html"]).exists())
+            self.assertIn("Review Board", Path(artifacts["review_html"]).read_text(encoding="utf-8"))
+            with Path(artifacts["posting_queue_csv"]).open("r", encoding="utf-8") as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["episode_id"], ep.episode_id)
 
     def test_spoken_address_captions_and_hud_markup(self) -> None:
         self.assertEqual(spoken_address("620 FT WASHINGTON AVE"), "620 Fort Washington Avenue")
