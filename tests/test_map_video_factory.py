@@ -1,0 +1,122 @@
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+from map_video_factory import (
+    VideoLedger,
+    build_episodes_from_catalog,
+    build_sparkline_svg,
+    group_caption_phrases,
+    hud_markup,
+    lint_episode_copy,
+    slugify_safe,
+    spoken_address,
+)
+
+
+class MapVideoFactoryTests(unittest.TestCase):
+    def test_catalog_selection_zero_repeat_ledger_and_cli(self) -> None:
+        catalog = json.loads((ROOT / "examples" / "targets.example.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "ledger.sqlite"
+            ledger = VideoLedger(db)
+            try:
+                eps1 = build_episodes_from_catalog(catalog, ledger=ledger, limit=1)
+                self.assertEqual(len(eps1), 1)
+                self.assertEqual(lint_episode_copy(eps1[0]), [])
+                ledger.record(eps1[0], "/tmp/a.mp4", "/tmp/a.png")
+
+                eps2 = build_episodes_from_catalog(catalog, ledger=ledger, limit=5)
+                self.assertEqual(len(eps2), 1)
+                self.assertNotEqual(eps1[0].feature_id, eps2[0].feature_id)
+                ledger.record(eps2[0], "/tmp/b.mp4", "/tmp/b.png")
+
+                eps3 = build_episodes_from_catalog(catalog, ledger=ledger, limit=5)
+                self.assertEqual(eps3, [])
+            finally:
+                ledger.close()
+
+        cli = subprocess.run(
+            [sys.executable, "-m", "map_video_factory.cli", "--targets", str(ROOT / "examples" / "targets.example.json"), "--dry-run", "--count", "2"],
+            cwd=ROOT,
+            env=dict(__import__("os").environ, PYTHONPATH=str(ROOT / "src")),
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        data = json.loads(cli.stdout)
+        self.assertEqual(len(data), 2)
+
+    def test_linter_blocks_libel_pii_and_bad_coords(self) -> None:
+        catalog = json.loads((ROOT / "examples" / "targets.example.json").read_text(encoding="utf-8"))
+        ep = build_episodes_from_catalog(catalog, limit=1)[0]
+        self.assertEqual(lint_episode_copy(ep), [])
+
+        orig = ep.script_spoken
+        ep.script_spoken = orig + " Alleged fraud occurred."
+        self.assertTrue(any("fraud" in e for e in lint_episode_copy(ep)))
+
+        ep.script_spoken = orig + " Inspect Apt 4B."
+        self.assertTrue(any("pii" in e.lower() for e in lint_episode_copy(ep)))
+
+        ep.script_spoken = orig
+        ep.lng, ep.lat = 0.0, 0.0
+        self.assertTrue(any("coordinates" in e.lower() for e in lint_episode_copy(ep)))
+
+    def test_spoken_address_captions_and_hud_markup(self) -> None:
+        self.assertEqual(spoken_address("620 FT WASHINGTON AVE"), "620 Fort Washington Avenue")
+        self.assertEqual(slugify_safe("Odéon, Paris"), "odeon_paris")
+        words = [
+            {"text": "82", "start": 0.0, "end": 0.3},
+            {"text": "units", "start": 0.32, "end": 0.7},
+            {"text": "dropped.", "start": 0.72, "end": 1.1},
+            {"text": "Check", "start": 1.2, "end": 1.4},
+            {"text": "filings", "start": 1.42, "end": 1.8},
+        ]
+        phrases = group_caption_phrases(words)
+        self.assertEqual([p["text"] for p in phrases], ["82 units dropped.", "Check filings"])
+
+        catalog = json.loads((ROOT / "examples" / "targets.example.json").read_text(encoding="utf-8"))
+        ep = build_episodes_from_catalog(catalog, limit=1)[0]
+        svg = build_sparkline_svg(ep.sparkline)
+        self.assertIn("<svg", svg)
+        markup = hud_markup(ep)
+        self.assertIn("mv-studio-hud", markup)
+
+    def test_hygiene_no_secrets_private_domains_or_dashes(self) -> None:
+        banned = [
+            "kopek" + "tides",
+            "altdata" + "feeds",
+            "shinns" + "list",
+            "shinn" + "gov",
+            "livepolitical" + "data",
+            "shinn" + "company",
+            "l5o." + "io",
+            "rentcap" + "atlas",
+        ]
+        home_pat = re.compile(r"\x2fUsers\x2f")
+        ts_pat = re.compile(r"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+\b")
+        mit_pat = re.compile(r"\b" + "MI" + r"T\b")
+        for p in ROOT.rglob("*"):
+            if not p.is_file() or ".git" in p.parts or "__pycache__" in p.parts:
+                continue
+            txt = p.read_text(encoding="utf-8", errors="replace")
+            self.assertNotIn("\u2014", txt, f"em-dash in {p}")
+            self.assertNotIn("\u2013", txt, f"en-dash in {p}")
+            self.assertIsNone(home_pat.search(txt), f"home path in {p}")
+            self.assertIsNone(ts_pat.search(txt), f"tailscale IP in {p}")
+            self.assertIsNone(mit_pat.search(txt), f"unexpected license term in {p}")
+            low = txt.lower()
+            for dom in banned:
+                self.assertNotIn(dom, low, f"private domain in {p}")
+
+
+if __name__ == "__main__":
+    unittest.main()

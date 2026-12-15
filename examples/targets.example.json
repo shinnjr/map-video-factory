@@ -1,0 +1,49 @@
+{
+  "public_origin": "https://atlas.example.com",
+  "brand_name": "Civic Atlas",
+  "records": [
+    {
+      "fmt": "metric_drop",
+      "region_slug": "metro-north",
+      "region_name": "Metro North",
+      "feature_id": "parcel-104200",
+      "address": "620 FT WASHINGTON AVE",
+      "locality": "Upper West",
+      "region_code": "NY",
+      "postal_code": "10033",
+      "year_built": 1938,
+      "total_units": 94,
+      "baseline_value": 82,
+      "current_value": 0,
+      "lng": -73.9401,
+      "lat": 40.8542,
+      "sparkline": [
+        {"yr": "2018", "val": 88},
+        {"yr": "2022", "val": 82},
+        {"yr": "2026", "val": 0}
+      ],
+      "source_note": "Public municipal assessment & historical filing ledger."
+    },
+    {
+      "fmt": "zone_rule",
+      "region_slug": "central-eu",
+      "region_name": "Central Europe",
+      "feature_id": "zone-44",
+      "address": "250 W 146 ST",
+      "locality": "Central District",
+      "region_code": "EU",
+      "postal_code": "75006",
+      "year_built": 1924,
+      "total_units": 36,
+      "baseline_value": 1950,
+      "current_value": 1420,
+      "lng": 2.3387,
+      "lat": 48.853,
+      "sparkline": [
+        {"yr": "2024", "val": 1950},
+        {"yr": "2026", "val": 1420}
+      ],
+      "source_note": "Official municipal reference index and public ordinance schedule."
+    }
+  ]
+}
