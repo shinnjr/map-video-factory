@@ -85,6 +85,32 @@ class MapVideoFactoryTests(unittest.TestCase):
                 html_doc = resp.read().decode("utf-8")
             self.assertIn("__MAP_STUDIO__", html_doc)
             self.assertIn("map-canvas", html_doc)
+            self.assertIn("Array.isArray(cam.center)", html_doc)
+            self.assertIn("(state.lat - SPEC.lat)", html_doc)
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            fake_mp4 = out_dir / f"{ep.episode_id}.mp4"
+            fake_png = out_dir / f"{ep.episode_id}.png"
+            fake_mp4.write_bytes(b"mp4")
+            fake_png.write_bytes(b"png")
+            from unittest import mock
+
+            with mock.patch(
+                "map_video_factory.cli.render_episode_video",
+                return_value={
+                    "episode": ep.to_dict(),
+                    "mp4_path": str(fake_mp4),
+                    "thumb_path": str(fake_png),
+                    "probe": {"video_codec": "h264", "width": 1080, "height": 1920, "audio_codec": "aac", "duration_sec": 3.0},
+                },
+            ):
+                from map_video_factory.cli import main as cli_main
+
+                rc = cli_main(["--targets", str(ROOT / "examples" / "targets.example.json"), "--render", "--count", "1", "--out-dir", str(out_dir), "--ledger", str(out_dir / "l.sqlite")])
+                self.assertEqual(rc, 0)
+                self.assertTrue((out_dir / "review.html").exists())
+                self.assertTrue((out_dir / "posting_queue.csv").exists())
 
         cmd = build_ffmpeg_mux_cmd(Path("in.webm"), Path("vo.mp3"), Path("out.mp4"), duration_sec=6.5, studio_bed=True)
         self.assertIn("libx264", cmd)

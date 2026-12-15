@@ -66,6 +66,10 @@ def render_stage_html(ep: EpisodeSpec) -> str:
       window.__MAP_STUDIO__ = {{
         setCamera(cam) {{
           if (!cam) return;
+          if (Array.isArray(cam.center) && cam.center.length >= 2) {{
+            state.lng = Number(cam.center[0]);
+            state.lat = Number(cam.center[1]);
+          }}
           if (cam.lng !== undefined) state.lng = Number(cam.lng);
           if (cam.lat !== undefined) state.lat = Number(cam.lat);
           if (cam.zoom !== undefined) state.zoom = Number(cam.zoom);
@@ -100,7 +104,7 @@ def render_stage_html(ep: EpisodeSpec) -> str:
         ctx.rotate((state.bearing * Math.PI) / 180);
 
         const panX = ((state.lng - SPEC.lng) * 2800);
-        const panY = ((SPEC.lat - SPEC.lat) * -2800);
+        const panY = ((state.lat - SPEC.lat) * -2800);
         ctx.translate(panX, panY);
 
         // Street grid blocks
